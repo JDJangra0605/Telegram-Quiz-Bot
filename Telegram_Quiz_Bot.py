@@ -1,5 +1,5 @@
 # telegram_quiz_bot_final.py
-import logging, random
+import logging, random, os
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import (
     ApplicationBuilder, ContextTypes, CommandHandler, CallbackQueryHandler, ConversationHandler, MessageHandler, filters
@@ -8,9 +8,14 @@ from telegram.ext import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-TOKEN = "8492919262:AAFBxYGGugs4ekIbgXhRqTdwinw6sFSF7xw"
-ADMIN_ID = 1670975633
-ADMIN_ID = 7272015829
+# ===== BOT TOKEN =====
+BOT_TOKEN = os.environ.get("BOT_TOKEN")
+if not BOT_TOKEN:
+    raise ValueError("❌ BOT_TOKEN environment variable not set!")
+
+# ===== ADMIN ID =====
+ADMIN_ID = 1670975633  # Change if needed
+
 # ===== QUESTION BANK =====
 QUESTIONS = [
     {"id": "q1", "text": "Photosynthesis ka light reaction kaha hota hai?",
@@ -26,9 +31,7 @@ user_data = {}
 
 # ===== HELPERS =====
 def build_keyboard(question):
-    buttons = []
-    for i, opt in enumerate(question["options"]):
-        buttons.append([InlineKeyboardButton(text=f"{i+1}. {opt}", callback_data=f"{question['id']}|{i}")])
+    buttons = [[InlineKeyboardButton(text=f"{i+1}. {opt}", callback_data=f"{question['id']}|{i}")] for i, opt in enumerate(question["options"])]
     buttons.append([InlineKeyboardButton(text="⏭ Skip", callback_data=f"{question['id']}|skip")])
     buttons.append([InlineKeyboardButton(text="❌ Not Attempt", callback_data=f"{question['id']}|not_attempt")])
     return InlineKeyboardMarkup(buttons)
@@ -37,7 +40,6 @@ async def send_next_question(update, context, user_id):
     data = user_data.get(user_id)
     if not data:
         return
-
     if data["remaining"]:
         qid = data["remaining"].pop(0)
         question = next(q for q in QUESTIONS if q["id"] == qid)
@@ -45,7 +47,7 @@ async def send_next_question(update, context, user_id):
             chat_id=user_id,
             text=f"Question {len(data['attempts']) + 1}/{len(QUESTIONS)}:\n❓ {question['text']}",
             reply_markup=build_keyboard(question),
-            protect_content=True  # block forwarding
+            protect_content=True
         )
     elif data["skipped"]:
         data["remaining"] = data["skipped"]
@@ -58,7 +60,6 @@ async def send_next_question(update, context, user_id):
 async def show_results(update, context, user_id):
     data = user_data[user_id]
     attempts = data["attempts"]
-
     score = 0
     result_lines = []
     answer_key = []
@@ -93,10 +94,9 @@ async def show_results(update, context, user_id):
             text=f"📢 User @{update.effective_user.username} (ID: {user_id}) ka result:\n\n{result_text}"
         )
 
+# ===== QUIZ FLOW =====
 async def start_quiz(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user_id = str(update.message.from_user.id)
     await update.message.reply_text("📚 Enter your name to start the quiz:")
-
     return "NAME_INPUT"
 
 async def name_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -134,12 +134,12 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         data["attempts"][qid] = "not_attempt"
         await query.edit_message_text("⚪ Marked as Not Attempted. 0 Marks.")
     else:
-        idx = int(choice)
-        data["attempts"][qid] = idx
+        data["attempts"][qid] = int(choice)
         await query.edit_message_text("🔒 Answer locked.")
 
     await send_next_question(update, context, user_id)
-    # ===== ADMIN COMMANDS =====
+
+# ===== ADMIN COMMANDS =====
 async def add_question(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.message.from_user.id != ADMIN_ID:
         await update.message.reply_text("❌ Only admin can add questions.")
@@ -196,7 +196,7 @@ async def restart(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 # ===== APPLICATION SETUP =====
 def main():
-    app = ApplicationBuilder().token(TOKEN).build()
+    app = ApplicationBuilder().token(BOT_TOKEN).build()
 
     conv_handler = ConversationHandler(
         entry_points=[CommandHandler("start", start_quiz)],
